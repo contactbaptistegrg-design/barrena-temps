@@ -154,7 +154,8 @@ export async function buildPdf(pages) {
 }
 
 export function mountInvoices(el, { onSave, toast }) {
-  const st = { pages: [], filter: 'bw', imported: null, name: '', number: '' };
+  const st = { pages: [], filter: 'bw', imported: null, name: '', number: '', pay: '' };
+  const ready = () => !!((st.pages.length || st.imported) && st.name.trim() && st.number.trim() && st.pay);
 
   function render() {
     const fname = invoiceFileName(st.name, st.number);
@@ -180,13 +181,18 @@ export function mountInvoices(el, { onSave, toast }) {
       <label class="field">Numéro de facture
         <input id="inv-num" type="text" autocomplete="off" autocapitalize="characters" value="${esc(st.number)}" placeholder="TM014394">
       </label>
+      <div class="field">Payé par
+        <div class="seg" role="group" aria-label="Moyen de paiement">
+          ${[['card', 'Carte'], ['transfer', 'Virement'], ['cash', 'Efectivo']].map(([k, l]) => `<button class="${st.pay === k ? 'on' : ''}" data-act="pay" data-v="${k}">${l}</button>`).join('')}
+        </div>
+      </div>
       <div class="filename">${fname === '.pdf' ? 'Nom du fichier : …' : esc(fname)}</div>
-      <button class="btn big" data-act="save" ${(st.pages.length || st.imported) && st.name.trim() && st.number.trim() ? '' : 'disabled'}>Enregistrer la facture</button>`;
+      <button class="btn big" data-act="save" ${ready() ? '' : 'disabled'}>Enregistrer la facture</button>`;
     const nm = el.querySelector('#inv-name'), nu = el.querySelector('#inv-num');
     const upd = () => {
       st.name = nm.value; st.number = nu.value;
       el.querySelector('.filename').textContent = invoiceFileName(st.name, st.number) === '.pdf' ? 'Nom du fichier : …' : invoiceFileName(st.name, st.number);
-      el.querySelector('[data-act=save]').disabled = !((st.pages.length || st.imported) && st.name.trim() && st.number.trim());
+      el.querySelector('[data-act=save]').disabled = !ready();
     };
     nm.addEventListener('input', upd);
     nu.addEventListener('input', upd);
@@ -227,14 +233,15 @@ export function mountInvoices(el, { onSave, toast }) {
         p.dataUrl = c.toDataURL('image/jpeg', 0.82); p.w = c.width; p.h = c.height;
       }
       render();
-    } else if (act === 'delpage') { st.pages.splice(+b.dataset.i, 1); render(); }
+    } else if (act === 'pay') { st.pay = b.dataset.v; render(); }
+    else if (act === 'delpage') { st.pages.splice(+b.dataset.i, 1); render(); }
     else if (act === 'delimport') { st.imported = null; render(); }
     else if (act === 'save') {
       b.disabled = true;
       try {
         const pdf = st.imported ? st.imported : await buildPdf(st.pages);
-        await onSave({ type: 'invoice', name: st.name.trim(), number: st.number.trim(), filename: invoiceFileName(st.name, st.number), pdf, date: ymd(new Date()) });
-        st.pages = []; st.imported = null; st.name = ''; st.number = '';
+        await onSave({ type: 'invoice', name: st.name.trim(), number: st.number.trim(), filename: invoiceFileName(st.name, st.number), pdf, pay: st.pay, date: ymd(new Date()) });
+        st.pages = []; st.imported = null; st.name = ''; st.number = ''; st.pay = '';
         render();
       } catch (err) {
         toast('Erreur : ' + err.message);

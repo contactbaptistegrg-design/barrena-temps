@@ -32,7 +32,7 @@ export async function runOp(op) {
       photoB64: op.photo ? await B.blobToBase64(op.photo) : '', photoName: op.photoName,
     });
   } else if (op.type === 'invoice') {
-    r = await B.call('invoice', { ...base, name: op.name, number: op.number, date: op.date, filename: op.filename, pdfB64: await B.blobToBase64(op.pdf) });
+    r = await B.call('invoice', { ...base, name: op.name, number: op.number, pay: op.pay || '', date: op.date, filename: op.filename, pdfB64: await B.blobToBase64(op.pdf) });
   } else throw new Error('Opération inconnue : ' + op.type);
   return r.warning || null;
 }
