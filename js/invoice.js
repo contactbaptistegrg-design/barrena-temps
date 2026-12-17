@@ -1,5 +1,6 @@
 // Factures : scan (photo → recadrage → noir & blanc) → PDF multi-pages, ou import d'un fichier.
 import { invoiceFileName, ymd } from './time.js';
+import { CONFIG } from './config.js';
 
 const MAX_SIDE = 2000;
 
@@ -154,8 +155,15 @@ export async function buildPdf(pages) {
 }
 
 export function mountInvoices(el, { onSave, toast }) {
-  const st = { pages: [], filter: 'bw', imported: null, name: '', number: '', pay: '' };
-  const ready = () => !!((st.pages.length || st.imported) && st.name.trim() && st.number.trim() && st.pay);
+  const st = { pages: [], filter: 'bw', imported: null, name: '', number: '', pay: '', sup: '', cat: '', vat: 0.21, amount: '' };
+  const amountNum = () => parseFloat(String(st.amount).replace(/\s/g, '').replace(',', '.'));
+  const ready = () => !!((st.pages.length || st.imported) && st.name.trim() && st.number.trim() && st.pay && st.cat && amountNum() > 0);
+  const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const findSup = (name) => {
+    const n = norm(name);
+    return n.length < 3 ? null : CONFIG.SUPPLIERS.find((s) => s.keys.some((k) => n.includes(norm(k)))) || null;
+  };
+  const pickSup = (s) => { st.sup = s.name; st.cat = s.cat; st.vat = s.vat; };
 
   function render() {
     const fname = invoiceFileName(st.name, st.number);
@@ -175,9 +183,28 @@ export function mountInvoices(el, { onSave, toast }) {
       </div>
       <input id="scan-cam" type="file" accept="image/*" capture="environment" hidden>
       <input id="scan-file" type="file" accept="image/*,application/pdf" hidden>
+      <label class="field">Fournisseur
+        <select id="inv-sup">
+          <option value="">Choisir dans la liste…</option>
+          ${CONFIG.SUPPLIERS.map((s) => `<option value="${esc(s.name)}" ${st.sup === s.name ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+          <option value="__manual" ${st.sup === '__manual' ? 'selected' : ''}>✎ Autre : saisie manuelle</option>
+        </select>
+      </label>
       <label class="field">Nom juridique du fournisseur
         <input id="inv-name" type="text" autocomplete="off" autocapitalize="characters" value="${esc(st.name)}" placeholder="LARA D FLORMAN CHIARRONE">
       </label>
+      <div class="two-col">
+        <label class="field">Type de dépense
+          <select id="inv-cat"><option value="">Choisir…</option>${CONFIG.CATEGORIES.map((c) => `<option ${st.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+        </label>
+        <label class="field">TVA
+          <select id="inv-vat">${CONFIG.VAT_RATES.map((v) => `<option value="${v}" ${st.vat === v ? 'selected' : ''}>${Math.round(v * 100)} %</option>`).join('')}</select>
+        </label>
+      </div>
+      <label class="field">Somme à payer TTC (€)
+        <input id="inv-amt" type="text" inputmode="decimal" autocomplete="off" value="${esc(st.amount)}" placeholder="12,60">
+      </label>
+      <div class="muted small" id="inv-ht"></div>
       <label class="field">Numéro de facture
         <input id="inv-num" type="text" autocomplete="off" autocapitalize="characters" value="${esc(st.number)}" placeholder="TM014394">
       </label>
@@ -189,8 +216,26 @@ export function mountInvoices(el, { onSave, toast }) {
       <div class="filename">${fname === '.pdf' ? 'Nom du fichier : …' : esc(fname)}</div>
       <button class="btn big" data-act="save" ${ready() ? '' : 'disabled'}>Enregistrer la facture</button>`;
     const nm = el.querySelector('#inv-name'), nu = el.querySelector('#inv-num');
+    const sup = el.querySelector('#inv-sup'), cat = el.querySelector('#inv-cat'), vat = el.querySelector('#inv-vat'), amt = el.querySelector('#inv-amt');
+    const showHt = () => {
+      const a = amountNum();
+      el.querySelector('#inv-ht').textContent = a > 0 ? `HT ${(a / (1 + st.vat)).toFixed(2).replace('.', ',')} € · TVA ${(a - a / (1 + st.vat)).toFixed(2).replace('.', ',')} €` : '';
+    };
+    showHt();
+    sup.addEventListener('change', () => {
+      const s = CONFIG.SUPPLIERS.find((x) => x.name === sup.value);
+      if (s) { pickSup(s); st.name = s.name.replace(/ \(gasoil\)$/, ''); }
+      else { st.sup = sup.value; if (sup.value === '__manual') { st.name = ''; st.cat = ''; } }
+      render();
+      if (sup.value === '__manual') el.querySelector('#inv-name').focus();
+    });
+    cat.addEventListener('change', () => { st.cat = cat.value; upd(); });
+    vat.addEventListener('change', () => { st.vat = +vat.value; showHt(); });
+    amt.addEventListener('input', () => { st.amount = amt.value; showHt(); upd(); });
     const upd = () => {
       st.name = nm.value; st.number = nu.value;
+      const m = findSup(st.name);
+      if (m && st.sup !== m.name && (st.sup === '' || st.sup === '__manual')) { pickSup(m); cat.value = st.cat; vat.value = String(st.vat); sup.value = m.name; showHt(); }
       el.querySelector('.filename').textContent = invoiceFileName(st.name, st.number) === '.pdf' ? 'Nom du fichier : …' : invoiceFileName(st.name, st.number);
       el.querySelector('[data-act=save]').disabled = !ready();
     };
@@ -240,8 +285,8 @@ export function mountInvoices(el, { onSave, toast }) {
       b.disabled = true;
       try {
         const pdf = st.imported ? st.imported : await buildPdf(st.pages);
-        await onSave({ type: 'invoice', name: st.name.trim(), number: st.number.trim(), filename: invoiceFileName(st.name, st.number), pdf, pay: st.pay, date: ymd(new Date()) });
-        st.pages = []; st.imported = null; st.name = ''; st.number = ''; st.pay = '';
+        await onSave({ type: 'invoice', name: st.name.trim(), number: st.number.trim(), filename: invoiceFileName(st.name, st.number), pdf, pay: st.pay, cat: st.cat, vat: st.vat, amount: Math.round(amountNum() * 100) / 100, date: ymd(new Date()) });
+        st.pages = []; st.imported = null; st.name = ''; st.number = ''; st.pay = ''; st.sup = ''; st.cat = ''; st.vat = 0.21; st.amount = '';
         render();
       } catch (err) {
         toast('Erreur : ' + err.message);

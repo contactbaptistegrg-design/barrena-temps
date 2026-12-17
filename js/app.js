@@ -20,6 +20,7 @@ const S = {
   queueCount: 0,
   syncing: false,
   lastSync: null,
+  hoursData: { at: null, projects: [], recent: [] },
   noteDraft: null,
   lockedAt: null,
   loaded: false,
@@ -443,23 +444,113 @@ function viewInvoices(v) {
 async function viewBilan(v) {
   const { d, w } = sums();
   const q = await DB.qAll();
-  const recent = S.entries.slice(-8).reverse();
+  const items = recentItems(q);
+  const pend = {};
+  q.filter((o) => o.type === 'time').forEach((o) => { pend[o.row.project] = (pend[o.row.project] || 0) + o.row.hours; });
+  const projs = S.hoursData.projects.map((p) => ({ name: p.name, h: p.hours + (pend[p.name] || 0) }));
+  Object.keys(pend).forEach((n) => { if (!projs.some((p) => p.name === n) && n !== CONFIG.HORS_PROJET_NAME && S.ref.projects.some((p) => p.name === n && /cours/i.test(p.status || 'En cours'))) projs.push({ name: n, h: pend[n] }); });
+  projs.sort((a, b) => b.h - a.h);
   v.innerHTML = `
     ${counterBar()}
     <h3>À envoyer</h3>
-    ${q.length ? `<ul class="list">${q.map((o) => `<li><b>${{ time: 'Temps', project: 'Projet', note: 'Note', invoice: 'Facture' }[o.type]}</b> ${esc(o.type === 'time' ? `${o.row.project} · ${o.row.stage} · ${fmtH(o.row.hours)}` : o.type === 'project' ? o.name : o.type === 'note' ? o.project : o.filename)}${o.error ? `<em class="err">${esc(o.error)}</em>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Tout est synchronisé.</p>'}
+    ${q.length ? `<ul class="list">${q.map((o) => `<li><b>${{ time: 'Temps', project: 'Projet', note: 'Note', invoice: 'Facture', timeedit: 'Correction' }[o.type]}</b> ${esc(o.type === 'timeedit' ? `${o.patch.project} · ${fmtH(o.patch.hours)}` : o.type === 'time' ? `${o.row.project} · ${o.row.stage} · ${fmtH(o.row.hours)}` : o.type === 'project' ? o.name : o.type === 'note' ? o.project : o.filename)}${o.error ? `<em class="err">${esc(o.error)}</em>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Tout est synchronisé.</p>'}
     <button class="btn big" data-act="sync">Synchroniser maintenant</button>
     <p class="muted small">${S.lastSync ? 'Dernière synchro : ' + new Date(S.lastSync).toLocaleString('fr-FR') : 'Jamais synchronisé'}${B.hasConn() ? ' · script connecté' : ' · script non configuré'}</p>
-    <h3>Dernières saisies</h3>
-    ${recent.length ? `<ul class="list">${recent.map((e) => `<li><b>${fmtH(e.hours)}</b> ${esc(e.project)} · ${esc(e.stage)} <small>${e.date}</small></li>`).join('')}</ul>` : '<p class="muted">Rien pour l\'instant.</p>'}
+    <h3>Projets en cours · heures cumulées</h3>
+    ${projs.length ? `<ul class="list">${projs.map((p) => `<li><b>${fmtH(p.h)}</b> ${esc(p.name)}</li>`).join('')}</ul>` : '<p class="muted">Synchronise pour voir les heures par projet.</p>'}
+    <h3>Dernières saisies <small class="muted">(touche pour corriger)</small></h3>
+    ${items.length ? `<ul class="list">${items.map((e, i) => `<li data-edit="${i}" style="cursor:pointer"><b>${fmtH(e.hours)}</b> ${esc(e.project)} · ${esc(e.stage)} <small>${e.date}${e.pending ? ' · à envoyer' : ''} ✎</small></li>`).join('')}</ul>` : '<p class="muted">Rien pour l\'instant. Synchronise pour récupérer les dernières saisies.</p>'}
     <h3>Réglages</h3>
     <label class="field">Calcul du temps par défaut<select id="s-round">${Object.entries(MODES).map(([k, l]) => `<option value="${k}" ${S.settings.round === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label class="field">Rappel si le chrono dépasse (heures)<input id="s-rem" type="number" min="0.5" step="0.5" value="${S.settings.reminder}"></label>
     <div class="row"><button class="btn ghost sm" data-act="notif">Autoriser les notifications</button><button class="btn ghost sm" data-act="chgpin">Changer le code</button></div>
     <div class="row"><button class="btn ghost sm" data-act="lock">Verrouiller maintenant</button><button class="btn ghost sm" data-act="conn">Connexion au script</button></div>
     <p class="muted small">Version ${CONFIG.VERSION}. Les compteurs ne comptent que les saisies faites avec cette app.</p>`;
+  v.querySelectorAll('[data-edit]').forEach((li) => li.addEventListener('click', () => openEdit(items[+li.dataset.edit])));
   $('#s-round', v).addEventListener('change', (e) => { S.settings.round = e.target.value; persist(); });
   $('#s-rem', v).addEventListener('change', (e) => { S.settings.reminder = Math.max(0.5, +e.target.value || 4); persist(); });
+}
+
+
+// ---------- CORRECTION D'UNE SAISIE (durée, date, projet, étape) ----------
+function recentItems(q) {
+  const pend = q.filter((o) => o.type === 'time').sort((a, b) => b.id - a.id).map((o) => ({ pending: true, op: o, ...o.row }));
+  const edits = q.filter((o) => o.type === 'timeedit');
+  const srv = S.hoursData.recent.map((r) => {
+    const ed = edits.find((o) => o.rowNum === r.row);
+    return ed ? { ...r, ...ed.patch, row: r.row, orig: ed.orig, editOp: ed } : { ...r, orig: { date: r.date, project: r.project, hours: r.hours } };
+  });
+  return pend.concat(srv).slice(0, 20);
+}
+
+function openEdit(it) {
+  if (!it) return;
+  const hors = it.project === CONFIG.HORS_PROJET_NAME;
+  const m = modal(`
+    <h2>Corriger la saisie</h2>
+    <label class="field">Date<input id="e-date" type="date" value="${esc(it.date)}"></label>
+    <label class="field">Projet<select id="e-proj">${projectOptions(it.project)}</select></label>
+    <label class="field"><span id="e-stage-l">Étape</span><select id="e-stage"></select></label>
+    <div class="two-col">
+      <label class="field">Début<input id="e-start" type="time" value="${esc(it.start || '')}"></label>
+      <label class="field">Fin<input id="e-end" type="time" value="${esc(it.end || '')}"></label>
+    </div>
+    <label class="field">Calcul du temps<select id="e-mode">${Object.entries(MODES).map(([k, l]) => `<option value="${k}" ${S.settings.round === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="field">Heures comptées (modifiable)<input id="e-hours" type="number" step="0.25" min="0" value="${it.hours}"></label>
+    <div class="row two"><button class="btn ghost" data-x="close">Annuler</button><button class="btn" data-x="save">Enregistrer</button></div>`);
+  m.dataset.sticky = '1';
+  const stageSel = $('#e-stage', m);
+  const fill = (keep) => {
+    const h = $('#e-proj', m).value === CONFIG.HORS_PROJET_NAME;
+    $('#e-stage-l', m).textContent = h ? 'Catégorie' : 'Étape';
+    const list = h ? S.ref.hors : S.ref.stages.map(([n]) => n);
+    const cur = keep ?? stageSel.value;
+    stageSel.innerHTML = (list.includes(cur) || !cur ? '' : `<option>${esc(cur)}</option>`) + list.map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  };
+  fill(it.stage);
+  let manual = false;
+  const calc = () => {
+    const a = $('#e-start', m).value, b = $('#e-end', m).value;
+    if (!a || !b) return;
+    $('#e-hours', m).value = roundHours(hoursBetween(a, b), $('#e-mode', m).value);
+    manual = false;
+  };
+  $('#e-proj', m).addEventListener('change', () => fill(''));
+  ['e-start', 'e-end', 'e-mode'].forEach((id) => $('#' + id, m).addEventListener('input', calc));
+  $('#e-hours', m).addEventListener('input', () => { manual = true; });
+  m.addEventListener('click', async (e) => {
+    const x = e.target.dataset?.x;
+    if (x === 'close') m.close();
+    if (x !== 'save') return;
+    const date = $('#e-date', m).value, project = $('#e-proj', m).value, stage = stageSel.value;
+    const hours = Math.round(parseFloat($('#e-hours', m).value) * 100) / 100;
+    if (!date || !project || !stage) return toast('Date, projet et étape requis');
+    if (!(hours > 0)) return toast('Heures invalides');
+    const start = $('#e-start', m).value, end = $('#e-end', m).value;
+    const realH = start && end && !manual ? Math.round(hoursBetween(start, end) * 100) / 100 : hours;
+    const modeLabel = manual ? 'Corrigé manuellement' : MODES[$('#e-mode', m).value];
+    if (it.pending) {
+      it.op.row = { ...it.op.row, date, project, stage, start, end, realH, hours, modeLabel };
+      await DB.qPut(it.op);
+      const en = S.entries.find((z) => z.uid === it.op.uid);
+      if (en) Object.assign(en, { date, project, stage, hours });
+    } else {
+      const patch = { date, project, stage, start, end, realH, hours, modeLabel };
+      if (it.editOp) { it.editOp.patch = patch; await DB.qPut(it.editOp); }
+      else await DB.qAdd({ type: 'timeedit', rowNum: it.row, orig: it.orig, patch });
+      const r = S.hoursData.recent.find((z) => z.row === it.row);
+      if (r) Object.assign(r, { date, project, stage, start, end, hours });
+      const adj = (n, d) => { const p = S.hoursData.projects.find((z) => z.name === n); if (p) p.hours = Math.round((p.hours + d) * 100) / 100; };
+      adj(it.project, -it.hours); adj(project, hours);
+      await DB.kvSet('hoursData', S.hoursData);
+    }
+    await persist();
+    await updateQueueCount();
+    m.close();
+    toast('Correction enregistrée');
+    renderView();
+    maybeAutoSync();
+  });
 }
 
 // ---------- SYNCHRO ----------
@@ -484,6 +575,7 @@ async function doSync(manual = true) {
     if (ref.hors) S.ref.hors = ref.hors.length ? ref.hors : S.ref.hors;
     if (ref.products) S.ref.products = ref.products;
     await DB.kvSet('ref', S.ref);
+    try { S.hoursData = await Sync.fetchHours(); await DB.kvSet('hoursData', S.hoursData); } catch (e) { if (e.auth) throw e; }
     S.lastSync = Date.now();
     await DB.kvSet('lastSync', S.lastSync);
     const msgs = [];
@@ -620,6 +712,7 @@ async function loadData() {
   S.timer = await DB.kvGet('timer', null);
   S.entries = await DB.kvGet('entries', []);
   S.lastSync = await DB.kvGet('lastSync', null);
+  S.hoursData = await DB.kvGet('hoursData', S.hoursData);
   const last = await DB.kvGet('lastSel', null);
   if (last) S.sel = { ...S.sel, ...last };
 }
