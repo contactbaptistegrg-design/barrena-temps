@@ -1,5 +1,5 @@
 // Service worker : l'application s'ouvre sans réseau. Les appels Google ne sont jamais mis en cache.
-const CACHE = 'barrena-temps-v1.2.0';
+const CACHE = 'barrena-temps-v1.3.0';
 const FILES = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/app.js', './js/config.js', './js/backend.js', './js/db.js', './js/invoice.js', './js/lock.js', './js/sync.js', './js/time.js',
