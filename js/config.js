@@ -39,6 +39,17 @@ export const CONFIG = {
     { name: 'EESS CAMPANAR (gasoil)', cat: 'Déplacements', vat: 0.21, keys: ['campanar', 'gasol'] },
   ],
 
+  // Module Commercial : listes proposées (remplacées par celles de l'onglet « App » du Drive si elles sont remplies, colonnes L à Q)
+  COM: {
+    TYPES: ['Cuisine', 'Dressing / armoire', 'Séjour / TV / bibliothèque'],
+    MATERIALS: ['Mélaminé', 'Laqué', 'Plaqué bois', 'Stratifié (HPL)', 'Chêne massif', 'Noyer massif', 'MDF peint', 'Contreplaqué bouleau', 'Verre / miroir', 'Plan de travail pierre / quartz'],
+    FINISHES: ['Mat', 'Satiné', 'Brillant', 'Huilé', 'Vernis', 'Brut'],
+    OPTIONS: ['Poignées intégrées (gola)', 'Push-open', 'Charnières soft-close', 'Tiroirs soft-close', 'Éclairage LED', 'Miroir', 'Portes coulissantes'],
+    ZONES: ['Cuisine', 'Salon / séjour', 'Chambre', 'Salle de bain', 'Entrée', 'Couloir', 'Terrasse / extérieur', 'Autre'],
+    SOURCES: ['Recommandation', 'Réseau / BNI', 'Architecte / décorateur', 'Agence immobilière', 'Web / Instagram', 'Autre'],
+    STATUSES: ['Visite faite', 'Devis envoyé', 'Relance', 'Gagné', 'Perdu'],
+  },
+
   LOCK_AFTER_BACKGROUND_SECONDS: 30,
-  VERSION: '1.3.0',
+  VERSION: '1.4.0',
 };

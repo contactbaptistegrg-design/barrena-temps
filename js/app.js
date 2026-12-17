@@ -4,12 +4,14 @@ import * as B from './backend.js';
 import * as Lock from './lock.js';
 import * as Sync from './sync.js';
 import { mountInvoices } from './invoice.js';
+import * as Com from './commercial.js';
 import { MODES, roundHours, fmtH, fmtClock, ymd, hm, pad, mondayOf, hoursBetween } from './time.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const S = {
+  area: 'home',
   tab: 'chrono',
   ref: { projects: [], stages: CONFIG.DEFAULT_STAGES, hors: CONFIG.DEFAULT_HORS, products: [], at: null },
   settings: { round: 'half', reminder: CONFIG.REMINDER_HOURS ?? 4 },
@@ -93,10 +95,13 @@ const TABS = [
 ];
 
 function renderShell() {
+  const tabs = S.area === 'com' ? Com.COM_TABS : S.area === 'prod' ? TABS : [];
+  const sub = S.area === 'com' ? 'Commercial' : S.area === 'prod' ? 'Production' : 'Accueil';
   $('#app').innerHTML = `
     <header class="top">
       <img src="icons/logo.png" alt="" class="logo">
-      <div class="brand"><b>BARRENA</b><span>Suivi du temps</span></div>
+      <div class="brand"><b>BARRENA</b><span>${sub}</span></div>
+      ${S.area !== 'home' ? '<button id="homebtn" class="iconbtn" data-home aria-label="Accueil"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6 10v10h12V10"/></svg></button>' : ''}
       <button id="synctop" class="iconbtn" aria-label="Synchroniser">
         <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 01-14 5.3M4 12a8 8 0 0114-5.3M18 3v4h-4M6 21v-4h4"/></svg>
         <span id="syncbadge" class="badge" hidden></span>
@@ -104,10 +109,41 @@ function renderShell() {
     </header>
     <div id="netbar" class="netbar" hidden>Hors ligne : tes saisies sont gardées sur le téléphone</div>
     <main id="view"></main>
-    <nav class="tabs">${TABS.map(([k, l, p]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><svg viewBox="0 0 24 24">${p}</svg><span>${l}</span></button>`).join('')}</nav>`;
+    ${tabs.length ? `<nav class="tabs">${tabs.map(([k, l, p]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><svg viewBox="0 0 24 24">${p}</svg><span>${l}</span></button>`).join('')}</nav>` : ''}`;
   $('#netbar').hidden = navigator.onLine;
   updateQueueCount();
 }
+
+function setArea(a) {
+  S.area = a;
+  S.tab = a === 'com' ? 'visits' : 'chrono';
+  if (a !== 'com') Com.resetCom();
+  renderShell();
+  renderView();
+}
+
+async function viewHome(v) {
+  const { d } = sums();
+  let st = { total: 0, due: 0 };
+  try { st = await Com.comStats(); } catch (_) { /* pas de visites */ }
+  v.innerHTML = `
+    <h2 style="margin-top:18px">Bonjour Baptiste</h2>
+    <p class="muted" style="margin-top:0">Que fais-tu ?</p>
+    <button class="homecard" data-area="prod"><svg viewBox="0 0 24 24"><path d="M12 7v5l3 2M12 3a9 9 0 100 18 9 9 0 000-18zM9 1h6"/></svg><span><b>Production</b><small>Chrono, saisie des heures, notes, factures · ${fmtH(d)} aujourd'hui</small></span></button>
+    <button class="homecard" data-area="com"><svg viewBox="0 0 24 24"><path d="M4 20V8l8-5 8 5v12H4zM9 20v-6h6v6"/></svg><span><b>Commercial</b><small>Visites clients, cotes et plans, suivi des devis${st.due ? ` · <em class="err">${st.due} à relancer</em>` : ''}</small></span></button>`;
+}
+
+const comApi = {
+  toast: (m, ms) => toast(m, ms),
+  queued: () => updateQueueCount(),
+  maybeSync: () => maybeAutoSync(),
+  render: () => renderView(),
+  setTab: (t) => setTab(t),
+  goHome: () => setArea('home'),
+  sync: () => doSync(true),
+  ref: () => S.ref,
+  createProject: (name, client) => addProjectLocal(name, client),
+};
 
 function setTab(t) {
   S.tab = t;
@@ -119,6 +155,8 @@ function renderView() {
   const v = $('#view');
   if (!v) return;
   v.innerHTML = '';
+  if (S.area === 'home') return viewHome(v);
+  if (S.area === 'com') { Promise.resolve(Com.viewCom(S.tab, v, comApi)).catch((e) => toast('Erreur : ' + e.message, 6000)); return; }
   const fn = { chrono: viewChrono, manual: viewManual, notes: viewNotes, invoices: viewInvoices, bilan: viewBilan }[S.tab];
   fn(v);
 }
@@ -313,6 +351,18 @@ function openNewProject() {
   });
 }
 
+async function addProjectLocal(name, client) {
+  name = String(name || '').trim().replace(/\s+/g, ' ');
+  if (!name) return toast('Donne un nom au projet');
+  if (S.ref.projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) return toast('Ce projet existe déjà dans le suivi d\'heures');
+  S.ref.projects.unshift({ name, client: client || '', status: 'En cours', local: true });
+  await DB.kvSet('ref', S.ref);
+  await DB.qAdd({ type: 'project', name, client: client || '', date: ymd(new Date()) });
+  await updateQueueCount();
+  toast(`Projet « ${name} » créé dans le suivi d'heures`, 4000);
+  maybeAutoSync();
+}
+
 // ---------- SAISIE APRÈS COUP ----------
 function projectOptions(selected) {
   return `<option value="">Choisir…</option><option value="${esc(CONFIG.HORS_PROJET_NAME)}" ${selected === CONFIG.HORS_PROJET_NAME ? 'selected' : ''}>— ${CONFIG.HORS_PROJET_NAME} —</option>` +
@@ -453,7 +503,7 @@ async function viewBilan(v) {
   v.innerHTML = `
     ${counterBar()}
     <h3>À envoyer</h3>
-    ${q.length ? `<ul class="list">${q.map((o) => `<li><b>${{ time: 'Temps', project: 'Projet', note: 'Note', invoice: 'Facture', timeedit: 'Correction' }[o.type]}</b> ${esc(o.type === 'timeedit' ? `${o.patch.project} · ${fmtH(o.patch.hours)}` : o.type === 'time' ? `${o.row.project} · ${o.row.stage} · ${fmtH(o.row.hours)}` : o.type === 'project' ? o.name : o.type === 'note' ? o.project : o.filename)}${o.error ? `<em class="err">${esc(o.error)}</em>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Tout est synchronisé.</p>'}
+    ${q.length ? `<ul class="list">${q.map((o) => `<li><b>${{ time: 'Temps', project: 'Projet', note: 'Note', invoice: 'Facture', timeedit: 'Correction', prospect: 'Prospect', visitpdf: 'PDF visite' }[o.type]}</b> ${esc(o.type === 'prospect' ? o.row.name : o.type === 'visitpdf' ? o.filename : o.type === 'timeedit' ? `${o.patch.project} · ${fmtH(o.patch.hours)}` : o.type === 'time' ? `${o.row.project} · ${o.row.stage} · ${fmtH(o.row.hours)}` : o.type === 'project' ? o.name : o.type === 'note' ? o.project : o.filename)}${o.error ? `<em class="err">${esc(o.error)}</em>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Tout est synchronisé.</p>'}
     <button class="btn big" data-act="sync">Synchroniser maintenant</button>
     <p class="muted small">${S.lastSync ? 'Dernière synchro : ' + new Date(S.lastSync).toLocaleString('fr-FR') : 'Jamais synchronisé'}${B.hasConn() ? ' · script connecté' : ' · script non configuré'}</p>
     <h3>Projets en cours · heures cumulées</h3>
@@ -574,6 +624,7 @@ async function doSync(manual = true) {
     if (ref.stages?.length) S.ref.stages = ref.stages;
     if (ref.hors) S.ref.hors = ref.hors.length ? ref.hors : S.ref.hors;
     if (ref.products) S.ref.products = ref.products;
+    if (ref.lists) S.ref.lists = ref.lists;
     await DB.kvSet('ref', S.ref);
     try { S.hoursData = await Sync.fetchHours(); await DB.kvSet('hoursData', S.hoursData); } catch (e) { if (e.auth) throw e; }
     S.lastSync = Date.now();
@@ -590,7 +641,8 @@ async function doSync(manual = true) {
     S.syncing = false;
     $('#synctop')?.classList.remove('spin');
     await updateQueueCount();
-    if (S.tab !== 'notes' && S.tab !== 'invoices' && S.tab !== 'manual') renderView();
+    if (S.area === 'prod' && S.tab !== 'notes' && S.tab !== 'invoices' && S.tab !== 'manual') renderView();
+    if (S.area === 'home') renderView();
   }
 }
 
@@ -668,6 +720,9 @@ function checkReminder() {
 
 // ---------- ACTIONS (délégation) ----------
 document.addEventListener('click', async (e) => {
+  const ar = e.target.closest('[data-area]');
+  if (ar) return setArea(ar.dataset.area);
+  if (e.target.closest('[data-home]')) return setArea('home');
   const tab = e.target.closest('[data-tab]');
   if (tab) return setTab(tab.dataset.tab);
   if (e.target.closest('#synctop')) return doSync(true);
@@ -722,6 +777,7 @@ async function unlock() {
   if (!S.loaded) {
     await loadData();
     S.loaded = true;
+    S.area = 'home';
     renderShell();
     renderView();
     maybeAutoSync();
@@ -797,4 +853,4 @@ async function boot() {
 }
 
 boot();
-window.__barrena = { S, doSync }; // pour les tests
+window.__barrena = { S, doSync, Com }; // pour les tests

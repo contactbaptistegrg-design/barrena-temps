@@ -16,6 +16,7 @@ export async function refreshRef() {
     stages: (r.stages || []).map(([n, c]) => [n, !!c]),
     hors: r.hors || [],
     products: (r.products || []).map((p) => ({ ...p, price: num(p.price) })),
+    lists: r.lists || null,
     warnings: r.warnings || [],
   };
 }
@@ -38,6 +39,10 @@ export async function runOp(op) {
     });
   } else if (op.type === 'invoice') {
     r = await B.call('invoice', { ...base, name: op.name, number: op.number, pay: op.pay || '', cat: op.cat || '', vat: op.vat, amount: op.amount, date: op.date, filename: op.filename, pdfB64: await B.blobToBase64(op.pdf) });
+  } else if (op.type === 'prospect') {
+    r = await B.call('prospect', { ...base, row: op.row });
+  } else if (op.type === 'visitpdf') {
+    r = await B.call('visitpdf', { ...base, vid: op.vid, client: op.client, filename: op.filename, pdfB64: await B.blobToBase64(op.pdf) });
   } else if (op.type === 'timeedit') {
     r = await B.call('timeedit', { ...base, row: op.rowNum, orig: op.orig, patch: op.patch });
   } else throw new Error('Opération inconnue : ' + op.type);
