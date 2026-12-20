@@ -50,6 +50,20 @@ export const CONFIG = {
     STATUSES: ['Visite faite', 'Devis envoyé', 'Relance', 'Gagné', 'Perdu'],
   },
 
+  // Produits de finition (prix HT/L, voir l'onglet « Produits finition » du tableau de bord).
+  // base = prix de la base ; cata/dil = [part en volume de la base, prix/L] ; la quantité saisie est en litres de BASE.
+  CLEAN: { litresParEtape: 0.5, prix: 2.16 },
+  FINISH_PRODUCTS: [
+    { name: 'Appret Blanc P.U.', base: 4.90, cata: [0.5, 9.50], dil: [0.4, 3.50] },
+    { name: 'Appret Blanc Hydro', base: 10.00 },
+    { name: 'Finition Naturel Acrilyque', base: 9.18, cata: [0.25, 10.80], dil: [0.3, 3.50] },
+    { name: 'Laque blanche P.U.', base: 9.98, cata: [0.5, 14.00], dil: [0.4, 3.50] },
+    { name: 'Laque Blanche Brillo P.U.', base: 9.00, cata: [1, 9.00], dil: [0.5, 6.00] },
+    { name: 'Laque P.U. Custom', base: 14.00, cata: [0.5, 14.00], dil: [0.4, 3.50] },
+    { name: 'Laque Hydro Custom', base: 14.90 },
+    { name: 'Finition Mate Hydro', base: 10.00 },
+  ],
+
   LOCK_AFTER_BACKGROUND_SECONDS: 30,
-  VERSION: '1.4.0',
+  VERSION: '1.5.0',
 };

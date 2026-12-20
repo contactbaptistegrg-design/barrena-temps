@@ -238,21 +238,43 @@ function togglePause() {
 // ---------- saisie du produit consommé ----------
 const stageConsumes = (name) => !!S.ref.stages.find(([n]) => n === name)?.[1];
 
+const fr = (n, d = 2) => Number(n).toFixed(d).replace('.', ',');
+const pnum = (id, root) => parseFloat(String($(id, root)?.value || '').replace(',', '.')) || 0;
+// coût d'un produit de finition pour q litres de base (catalyseur + diluant inclus) ; null si non finition
+function finishCalc(i, q, steps) {
+  const p = CONFIG.FINISH_PRODUCTS[+i];
+  const cata = p.cata ? p.cata[0] : 0, dil = p.dil ? p.dil[0] : 0;
+  const perBase = p.base + (p.cata ? p.cata[0] * p.cata[1] : 0) + (p.dil ? p.dil[0] * p.dil[1] : 0);
+  const prod = q * perBase, clean = steps * CONFIG.CLEAN.litresParEtape * CONFIG.CLEAN.prix;
+  return { p, prod, clean, total: prod + clean, prepared: q * (1 + cata + dil) };
+}
+
 function productBlock(stage) {
   if (!stageConsumes(stage)) return '';
+  const fin = CONFIG.FINISH_PRODUCTS.map((p, i) => `<option value="f${i}">${esc(p.name)}</option>`).join('');
   const opts = S.ref.products.map((p, i) => `<option value="${i}">${esc(p.name)}${p.ref ? ' · ' + esc(p.ref) : ''} (${p.price.toFixed(2).replace('.', ',')} €/L)</option>`).join('');
   return `<fieldset class="prod"><legend>Produit consommé (option)</legend>
-    <select id="prod-sel"><option value="">Aucun produit</option>${opts}</select>
-    <div class="inline"><input id="prod-qty" type="text" inputmode="decimal" autocomplete="off" placeholder="Quantité (L), ex. 0,8"><span id="prod-cost" class="muted"></span></div>
-    ${S.ref.products.length ? '' : '<small class="muted">Aucun produit dans l\'onglet « App » du tableau de bord.</small>'}
+    <select id="prod-sel"><option value="">Aucun produit</option><optgroup label="Finitions (mélange inclus)">${fin}</optgroup>${opts ? `<optgroup label="Autres produits">${opts}</optgroup>` : ''}</select>
+    <div class="inline"><input id="prod-qty" type="text" inputmode="decimal" autocomplete="off" placeholder="Litres de BASE, ex. 5,4"><span id="prod-cost" class="muted"></span></div>
+    <div class="inline" id="prod-fin" hidden>
+      <input id="prod-m2" type="text" inputmode="decimal" autocomplete="off" placeholder="m² traités">
+      <input id="prod-steps" type="text" inputmode="numeric" autocomplete="off" placeholder="Étapes (nettoyage)" value="1">
+    </div>
+    <small id="prod-info" class="muted"></small>
   </fieldset>`;
 }
 
 function readProduct(root, stage) {
   if (!stageConsumes(stage)) return {};
   const i = $('#prod-sel', root)?.value;
-  const qty = parseFloat(String($('#prod-qty', root)?.value || '').replace(',', '.'));
-  if (i === '' || i === undefined || !qty) return {};
+  const qty = pnum('#prod-qty', root);
+  if (!i || !qty) return {};
+  if (i[0] === 'f') {
+    const m2 = pnum('#prod-m2', root), steps = pnum('#prod-steps', root);
+    const r = finishCalc(i.slice(1), qty, steps);
+    const label = `${r.p.name} · ${fr(qty, 1)} L base → ${fr(r.prepared, 1)} L prép.${m2 ? ` · ${fr(m2, 1)} m² · ${fr(r.total / m2)} €/m²` : ''}`;
+    return { product: label, qty: Math.round(r.prepared * 100) / 100, cost: Math.round(r.total * 100) / 100 };
+  }
   const p = S.ref.products[+i];
   return { product: p.ref ? `${p.name} ${p.ref}` : p.name, qty, cost: Math.round(qty * p.price * 100) / 100 };
 }
@@ -260,12 +282,20 @@ function readProduct(root, stage) {
 function bindProduct(root) {
   const upd = () => {
     const i = $('#prod-sel', root)?.value;
-    const qty = parseFloat(String($('#prod-qty', root)?.value || '').replace(',', '.'));
-    const c = $('#prod-cost', root);
-    if (c) c.textContent = i !== '' && qty ? `≈ ${(qty * S.ref.products[+i].price).toFixed(2).replace('.', ',')} €` : '';
+    const qty = pnum('#prod-qty', root);
+    const c = $('#prod-cost', root), fin = $('#prod-fin', root), info = $('#prod-info', root);
+    if (!c) return;
+    const isF = !!i && i[0] === 'f';
+    fin.hidden = !isF;
+    info.textContent = '';
+    if (!i || !qty) { c.textContent = ''; return; }
+    if (isF) {
+      const m2 = pnum('#prod-m2', root), r = finishCalc(i.slice(1), qty, pnum('#prod-steps', root));
+      c.textContent = `≈ ${fr(r.total)} €`;
+      info.textContent = `${fr(r.prepared, 1)} L préparés · produit ${fr(r.prod)} € + nettoyage ${fr(r.clean)} €${m2 ? ` · ${fr(r.total / m2)} €/m² · ${fr(m2 / r.prepared)} m²/L` : ''}`;
+    } else c.textContent = `≈ ${fr(qty * S.ref.products[+i].price)} €`;
   };
-  $('#prod-sel', root)?.addEventListener('change', upd);
-  $('#prod-qty', root)?.addEventListener('input', upd);
+  ['#prod-sel', '#prod-qty', '#prod-m2', '#prod-steps'].forEach((id) => { $(id, root)?.addEventListener('input', upd); $(id, root)?.addEventListener('change', upd); });
 }
 
 // ---------- enregistrement d'une session ----------

@@ -155,3 +155,4 @@ h3 { font-weight: 600; font-size: 13px; letter-spacing: .14em; text-transform: u
 .ed-sheet-in input, .ed-sheet-in select { width: 100%; min-height: 46px; padding: 8px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; font: 400 16px Outfit; }
 .ed-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .ed-actions .btn { flex: 1 1 45%; }
 @media (min-width: 900px) { main { max-width: 760px; } .ed-tools { padding: 10px 16px; } }
+.inline[hidden] { display: none; }
