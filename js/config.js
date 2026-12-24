@@ -65,5 +65,5 @@ export const CONFIG = {
   ],
 
   LOCK_AFTER_BACKGROUND_SECONDS: 30,
-  VERSION: '1.5.0',
+  VERSION: '1.6.0',
 };

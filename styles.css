@@ -156,3 +156,4 @@ h3 { font-weight: 600; font-size: 13px; letter-spacing: .14em; text-transform: u
 .ed-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .ed-actions .btn { flex: 1 1 45%; }
 @media (min-width: 900px) { main { max-width: 760px; } .ed-tools { padding: 10px 16px; } }
 .inline[hidden] { display: none; }
+.backbtn { height: 44px; padding: 0 14px 0 10px; border-radius: 22px; border: 1px solid #4a3a30; background: transparent; color: var(--cream); font: 500 15px Outfit; }

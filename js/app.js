@@ -29,6 +29,8 @@ const S = {
 };
 S.settings.reminder = CONFIG.REMINDER_HOURS ?? 4;
 
+window.addEventListener('popstate', () => { if (S.area !== 'home') setArea('home', true); });
+
 // ---------- utilitaires UI ----------
 function toast(msg, ms = 3200) {
   const t = document.createElement('div');
@@ -101,7 +103,7 @@ function renderShell() {
     <header class="top">
       <img src="icons/logo.png" alt="" class="logo">
       <div class="brand"><b>BARRENA</b><span>${sub}</span></div>
-      ${S.area !== 'home' ? '<button id="homebtn" class="iconbtn" data-home aria-label="Accueil"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6 10v10h12V10"/></svg></button>' : ''}
+      ${S.area !== 'home' ? '<button id="homebtn" class="backbtn" data-home aria-label="Retour à l\'accueil">‹ Accueil</button>' : ''}
       <button id="synctop" class="iconbtn" aria-label="Synchroniser">
         <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 01-14 5.3M4 12a8 8 0 0114-5.3M18 3v4h-4M6 21v-4h4"/></svg>
         <span id="syncbadge" class="badge" hidden></span>
@@ -114,7 +116,9 @@ function renderShell() {
   updateQueueCount();
 }
 
-function setArea(a) {
+function setArea(a, fromPop) {
+  if (!fromPop && a !== 'home' && S.area === 'home') history.pushState({ area: a }, '');
+  else if (!fromPop && a === 'home' && S.area !== 'home' && history.state?.area) { history.back(); return; }
   S.area = a;
   S.tab = a === 'com' ? 'visits' : 'chrono';
   if (a !== 'com') Com.resetCom();
@@ -567,6 +571,7 @@ function openEdit(it) {
   if (!it) return;
   const hors = it.project === CONFIG.HORS_PROJET_NAME;
   const m = modal(`
+    <button class="link left" data-x="close">‹ Retour</button>
     <h2>Corriger la saisie</h2>
     <label class="field">Date<input id="e-date" type="date" value="${esc(it.date)}"></label>
     <label class="field">Projet<select id="e-proj">${projectOptions(it.project)}</select></label>
@@ -577,6 +582,7 @@ function openEdit(it) {
     </div>
     <label class="field">Calcul du temps<select id="e-mode">${Object.entries(MODES).map(([k, l]) => `<option value="${k}" ${S.settings.round === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label class="field">Heures comptées (modifiable)<input id="e-hours" type="number" step="0.25" min="0" value="${it.hours}"></label>
+    <div id="e-prod"></div>
     <div class="row two"><button class="btn ghost" data-x="close">Annuler</button><button class="btn" data-x="save">Enregistrer</button></div>`);
   m.dataset.sticky = '1';
   const stageSel = $('#e-stage', m);
@@ -586,7 +592,16 @@ function openEdit(it) {
     const list = h ? S.ref.hors : S.ref.stages.map(([n]) => n);
     const cur = keep ?? stageSel.value;
     stageSel.innerHTML = (list.includes(cur) || !cur ? '' : `<option>${esc(cur)}</option>`) + list.map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
+    fillProd();
   };
+  const fillProd = () => {
+    const box = $('#e-prod', m);
+    const hasProj = $('#e-proj', m).value && $('#e-proj', m).value !== CONFIG.HORS_PROJET_NAME;
+    box.innerHTML = hasProj ? productBlock(stageSel.value) : '';
+    if (box.innerHTML && it.product) box.insertAdjacentHTML('afterbegin', `<p class="muted small">Déjà enregistré : ${esc(it.product)}${it.cost ? ' · ' + fr(it.cost) + ' €' : ''}. Choisir un produit ci-dessous l'ajoute à cette saisie.</p>`);
+    bindProduct(box);
+  };
+  stageSel.addEventListener('change', fillProd);
   fill(it.stage);
   let manual = false;
   const calc = () => {
@@ -609,13 +624,14 @@ function openEdit(it) {
     const start = $('#e-start', m).value, end = $('#e-end', m).value;
     const realH = start && end && !manual ? Math.round(hoursBetween(start, end) * 100) / 100 : hours;
     const modeLabel = manual ? 'Corrigé manuellement' : MODES[$('#e-mode', m).value];
+    const prod = readProduct($('#e-prod', m), stage);
     if (it.pending) {
-      it.op.row = { ...it.op.row, date, project, stage, start, end, realH, hours, modeLabel };
+      it.op.row = { ...it.op.row, date, project, stage, start, end, realH, hours, modeLabel, ...(prod.product ? { product: prod.product, qty: prod.qty, cost: prod.cost } : {}) };
       await DB.qPut(it.op);
       const en = S.entries.find((z) => z.uid === it.op.uid);
       if (en) Object.assign(en, { date, project, stage, hours });
     } else {
-      const patch = { date, project, stage, start, end, realH, hours, modeLabel };
+      const patch = { date, project, stage, start, end, realH, hours, modeLabel, ...(prod.product ? { product: prod.product, qty: prod.qty, cost: prod.cost } : {}) };
       if (it.editOp) { it.editOp.patch = patch; await DB.qPut(it.editOp); }
       else await DB.qAdd({ type: 'timeedit', rowNum: it.row, orig: it.orig, patch });
       const r = S.hoursData.recent.find((z) => z.row === it.row);
