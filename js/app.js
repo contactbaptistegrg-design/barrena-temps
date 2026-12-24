@@ -537,11 +537,11 @@ async function viewBilan(v) {
   v.innerHTML = `
     ${counterBar()}
     <h3>À envoyer</h3>
-    ${q.length ? `<ul class="list">${q.map((o) => `<li><b>${{ time: 'Temps', project: 'Projet', note: 'Note', invoice: 'Facture', timeedit: 'Correction', prospect: 'Prospect', visitpdf: 'PDF visite' }[o.type]}</b> ${esc(o.type === 'prospect' ? o.row.name : o.type === 'visitpdf' ? o.filename : o.type === 'timeedit' ? `${o.patch.project} · ${fmtH(o.patch.hours)}` : o.type === 'time' ? `${o.row.project} · ${o.row.stage} · ${fmtH(o.row.hours)}` : o.type === 'project' ? o.name : o.type === 'note' ? o.project : o.filename)}${o.error ? `<em class="err">${esc(o.error)}</em>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Tout est synchronisé.</p>'}
+    ${q.length ? `<ul class="list">${q.map((o) => `<li><b>${{ time: 'Temps', project: 'Projet', note: 'Note', invoice: 'Facture', timeedit: 'Correction', prospect: 'Prospect', visitpdf: 'PDF visite', renameproject: 'Renommer', projectinvoice: 'Facture projet' }[o.type]}</b> ${esc(o.type === 'renameproject' ? `${o.from} → ${o.to}` : o.type === 'projectinvoice' ? o.project : o.type === 'prospect' ? o.row.name : o.type === 'visitpdf' ? o.filename : o.type === 'timeedit' ? `${o.patch.project} · ${fmtH(o.patch.hours)}` : o.type === 'time' ? `${o.row.project} · ${o.row.stage} · ${fmtH(o.row.hours)}` : o.type === 'project' ? o.name : o.type === 'note' ? o.project : o.filename)}${o.error ? `<em class="err">${esc(o.error)}</em>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Tout est synchronisé.</p>'}
     <button class="btn big" data-act="sync">Synchroniser maintenant</button>
     <p class="muted small">${S.lastSync ? 'Dernière synchro : ' + new Date(S.lastSync).toLocaleString('fr-FR') : 'Jamais synchronisé'}${B.hasConn() ? ' · script connecté' : ' · script non configuré'}</p>
     <h3>Projets en cours · heures cumulées</h3>
-    ${projs.length ? `<ul class="list">${projs.map((p) => `<li><b>${fmtH(p.h)}</b> ${esc(p.name)}</li>`).join('')}</ul>` : '<p class="muted">Synchronise pour voir les heures par projet.</p>'}
+    ${projs.length ? `<ul class="list">${projs.map((p, i) => `<li><b>${fmtH(p.h)}</b> ${esc(p.name)} <span class="pact"><button class="btn ghost sm" data-pren="${i}">✎ Renommer</button> <button class="btn ghost sm" data-pinv="${i}">Facture</button></span></li>`).join('')}</ul>` : '<p class="muted">Synchronise pour voir les heures par projet.</p>'}
     <h3>Dernières saisies <small class="muted">(touche pour corriger)</small></h3>
     ${items.length ? `<ul class="list">${items.map((e, i) => `<li data-edit="${i}" style="cursor:pointer"><b>${fmtH(e.hours)}</b> ${esc(e.project)} · ${esc(e.stage)} <small>${e.date}${e.pending ? ' · à envoyer' : ''} ✎</small></li>`).join('')}</ul>` : '<p class="muted">Rien pour l\'instant. Synchronise pour récupérer les dernières saisies.</p>'}
     <h3>Réglages</h3>
@@ -550,11 +550,84 @@ async function viewBilan(v) {
     <div class="row"><button class="btn ghost sm" data-act="notif">Autoriser les notifications</button><button class="btn ghost sm" data-act="chgpin">Changer le code</button></div>
     <div class="row"><button class="btn ghost sm" data-act="lock">Verrouiller maintenant</button><button class="btn ghost sm" data-act="conn">Connexion au script</button></div>
     <p class="muted small">Version ${CONFIG.VERSION}. Les compteurs ne comptent que les saisies faites avec cette app.</p>`;
+  v.querySelectorAll('[data-pren]').forEach((b) => b.addEventListener('click', () => openRename(projs[+b.dataset.pren].name)));
+  v.querySelectorAll('[data-pinv]').forEach((b) => b.addEventListener('click', () => openProjInvoice(projs[+b.dataset.pinv].name)));
   v.querySelectorAll('[data-edit]').forEach((li) => li.addEventListener('click', () => openEdit(items[+li.dataset.edit])));
   $('#s-round', v).addEventListener('change', (e) => { S.settings.round = e.target.value; persist(); });
   $('#s-rem', v).addEventListener('change', (e) => { S.settings.reminder = Math.max(0.5, +e.target.value || 4); persist(); });
 }
 
+
+// ---------- RENOMMER UN PROJET / FACTURE DE PROJET ----------
+function openRename(oldName) {
+  const m = modal(`
+    <button class="link left" data-x="close">‹ Retour</button>
+    <h2>Renommer le projet</h2>
+    <p class="muted">« ${esc(oldName)} » : tout l'historique (heures, notes, photos) prendra le nouveau nom à la synchro.</p>
+    <label class="field">Nouveau nom<input id="rn-name" type="text" autocomplete="off" value="${esc(oldName)}"></label>
+    <div class="row two"><button class="btn ghost" data-x="close">Annuler</button><button class="btn" data-x="save">Renommer</button></div>`);
+  m.dataset.sticky = '1';
+  m.addEventListener('click', async (e) => {
+    const x = e.target.dataset?.x;
+    if (x === 'close') m.close();
+    if (x !== 'save') return;
+    const to = $('#rn-name', m).value.trim();
+    if (!to || to === oldName) return toast('Donne un nouveau nom');
+    if (S.ref.projects.some((p) => p.name.toLowerCase() === to.toLowerCase() && p.name !== oldName)) return toast('Ce nom existe déjà');
+    await renameProjectLocal(oldName, to);
+    m.close();
+    toast(`Projet renommé : ${to}`);
+    renderView();
+    maybeAutoSync();
+  });
+}
+
+async function renameProjectLocal(from, to) {
+  const q = await DB.qAll();
+  let pendingCreate = false;
+  for (const o of q) {
+    let ch = false;
+    if (o.type === 'time' && o.row.project === from) { o.row.project = to; ch = true; }
+    else if (o.type === 'note' && o.project === from) { o.project = to; ch = true; }
+    else if (o.type === 'timeedit' && o.patch.project === from) { o.patch.project = to; ch = true; }
+    else if (o.type === 'project' && o.name === from) { o.name = to; ch = true; pendingCreate = true; }
+    if (ch) await DB.qPut(o);
+  }
+  if (!pendingCreate) await DB.qAdd({ type: 'renameproject', from, to });
+  S.ref.projects.forEach((p) => { if (p.name === from) p.name = to; });
+  S.hoursData.projects.forEach((p) => { if (p.name === from) p.name = to; });
+  S.hoursData.recent.forEach((r) => { if (r.project === from) r.project = to; });
+  S.entries.forEach((en) => { if (en.project === from) en.project = to; });
+  if (S.sel.project === from) S.sel.project = to;
+  await DB.kvSet('ref', S.ref);
+  await DB.kvSet('hoursData', S.hoursData);
+  await persist();
+  await updateQueueCount();
+}
+
+function openProjInvoice(project) {
+  const m = modal(`
+    <button class="link left" data-x="close">‹ Retour</button>
+    <h2>Facture du projet</h2>
+    <p class="muted">« ${esc(project)} » : un brouillon est ajouté dans ton fichier Drive « Barrena_Factura_Presupuesto » (onglet « Borrador … ») avec les heures par étape, les consommables et le détail complet. Tu le corriges ensuite à la main.</p>
+    <label class="field">Taux horaire (€/h)<input id="pi-rate" type="text" inputmode="decimal" value="${CONFIG.RATE_HORAIRE}"></label>
+    <label class="field">N° de facture (option)<input id="pi-num" type="text" autocomplete="off" placeholder="Ex. 2026-009"></label>
+    <div class="row two"><button class="btn ghost" data-x="close">Annuler</button><button class="btn" data-x="save">Générer</button></div>`);
+  m.dataset.sticky = '1';
+  m.addEventListener('click', async (e) => {
+    const x = e.target.dataset?.x;
+    if (x === 'close') m.close();
+    if (x !== 'save') return;
+    const rate = parseFloat($('#pi-rate', m).value.replace(',', '.'));
+    if (!(rate > 0)) return toast('Taux horaire invalide');
+    await DB.qAdd({ type: 'projectinvoice', project, rate, number: $('#pi-num', m).value.trim() });
+    await updateQueueCount();
+    m.close();
+    toast('Facture en préparation (synchro)');
+    renderView();
+    maybeAutoSync();
+  });
+}
 
 // ---------- CORRECTION D'UNE SAISIE (durée, date, projet, étape) ----------
 function recentItems(q) {

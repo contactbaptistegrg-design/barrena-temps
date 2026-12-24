@@ -43,6 +43,10 @@ export async function runOp(op) {
     r = await B.call('prospect', { ...base, row: op.row });
   } else if (op.type === 'visitpdf') {
     r = await B.call('visitpdf', { ...base, vid: op.vid, client: op.client, filename: op.filename, pdfB64: await B.blobToBase64(op.pdf) });
+  } else if (op.type === 'renameproject') {
+    r = await B.call('renameproject', { ...base, from: op.from, to: op.to });
+  } else if (op.type === 'projectinvoice') {
+    r = await B.call('projectinvoice', { ...base, project: op.project, rate: op.rate, number: op.number || '' });
   } else if (op.type === 'timeedit') {
     r = await B.call('timeedit', { ...base, row: op.rowNum, orig: op.orig, patch: op.patch });
   } else throw new Error('Opération inconnue : ' + op.type);

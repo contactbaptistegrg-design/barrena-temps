@@ -52,6 +52,7 @@ export const CONFIG = {
 
   // Produits de finition (prix HT/L, voir l'onglet « Produits finition » du tableau de bord).
   // base = prix de la base ; cata/dil = [part en volume de la base, prix/L] ; la quantité saisie est en litres de BASE.
+  RATE_HORAIRE: 25, // €/h utilisé pour le brouillon de facture
   CLEAN: { litresParEtape: 0.5, prix: 2.16 },
   FINISH_PRODUCTS: [
     { name: 'Appret Blanc P.U.', base: 4.90, cata: [0.5, 9.50], dil: [0.4, 3.50] },
@@ -65,5 +66,5 @@ export const CONFIG = {
   ],
 
   LOCK_AFTER_BACKGROUND_SECONDS: 30,
-  VERSION: '1.6.0',
+  VERSION: '1.7.0',
 };
