@@ -7,11 +7,11 @@ export const CONFIG = {
 
   // Valeurs par défaut si l'onglet "App" est illisible
   DEFAULT_STAGES: [
-    ['ETUDE DEVIS', false], ['ETUDE TECHNIQUE', false], ['DEBIT', false], ['USINAGE', false],
-    ['ENCOLLAGE', false], ['PONCAGE', false], ['FOND/APRET', true], ['EGRENNAGE', false],
-    ['VERNI/LAQUE', true], ['MONTAGE', false], ['PREPARATION', false], ['LIVRAISON', false],
+    ['ESTUDIO PRESUPUESTO', false], ['DESARROLLO TÉCNICO', false], ['CORTE', false], ['MECANIZADO', false],
+    ['ENCOLADO', false], ['LIJADO', false], ['IMPRIMACIÓN', true], ['LIJADO ENTRE CAPAS', false],
+    ['LACADO', true], ['MONTAJE', false], ['PREPARACIÓN', false], ['ENTREGA', false],
   ],
-  DEFAULT_HORS: ['Devis / administratif', 'Achats / déplacements', 'Rangement / entretien atelier', 'Autre'],
+  DEFAULT_HORS: ['Presupuestos / administración', 'Compras / desplazamientos', 'Orden / mantenimiento taller', 'Otro'],
 
   // Catégories de l'onglet « Charges » (colonne Catégorie)
   CATEGORIES: ['Achats / Matières', 'Atelier / Loyer', 'Restauration', 'Administratif', 'Déplacements', 'Autres'],
@@ -66,5 +66,5 @@ export const CONFIG = {
   ],
 
   LOCK_AFTER_BACKGROUND_SECONDS: 30,
-  VERSION: '1.7.0',
+  VERSION: '1.8.0',
 };
