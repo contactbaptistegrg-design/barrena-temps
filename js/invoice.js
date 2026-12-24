@@ -154,8 +154,8 @@ export async function buildPdf(pages) {
   return pdf.output('blob');
 }
 
-export function mountInvoices(el, { onSave, toast }) {
-  const st = { pages: [], filter: 'bw', imported: null, name: '', number: '', pay: '', sup: '', cat: '', vat: 0.21, amount: '' };
+export function mountInvoices(el, { onSave, toast, projects = () => [] }) {
+  const st = { project: '', pages: [], filter: 'bw', imported: null, name: '', number: '', pay: '', sup: '', cat: '', vat: 0.21, amount: '' };
   const amountNum = () => parseFloat(String(st.amount).replace(/\s/g, '').replace(',', '.'));
   const ready = () => !!((st.pages.length || st.imported) && st.name.trim() && st.number.trim() && st.pay && st.cat && amountNum() > 0);
   const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -189,6 +189,9 @@ export function mountInvoices(el, { onSave, toast }) {
           ${CONFIG.SUPPLIERS.map((s) => `<option value="${esc(s.name)}" ${st.sup === s.name ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
           <option value="__manual" ${st.sup === '__manual' ? 'selected' : ''}>✎ Autre : saisie manuelle</option>
         </select>
+      </label>
+      <label class="field">Projet associé (optionnel : la facture apparaîtra dans le détail de la facture du projet)
+        <select id="inv-proj"><option value="">— Aucun (charge générale) —</option>${projects().map((n) => `<option ${st.project === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
       </label>
       <label class="field">Nom juridique du fournisseur
         <input id="inv-name" type="text" autocomplete="off" autocapitalize="characters" value="${esc(st.name)}" placeholder="LARA D FLORMAN CHIARRONE">
@@ -230,6 +233,7 @@ export function mountInvoices(el, { onSave, toast }) {
       if (sup.value === '__manual') el.querySelector('#inv-name').focus();
     });
     cat.addEventListener('change', () => { st.cat = cat.value; upd(); });
+    el.querySelector('#inv-proj')?.addEventListener('change', (e) => { st.project = e.target.value; });
     vat.addEventListener('change', () => { st.vat = +vat.value; showHt(); });
     amt.addEventListener('input', () => { st.amount = amt.value; showHt(); upd(); });
     const upd = () => {
@@ -285,8 +289,8 @@ export function mountInvoices(el, { onSave, toast }) {
       b.disabled = true;
       try {
         const pdf = st.imported ? st.imported : await buildPdf(st.pages);
-        await onSave({ type: 'invoice', name: st.name.trim(), number: st.number.trim(), filename: invoiceFileName(st.name, st.number), pdf, pay: st.pay, cat: st.cat, vat: st.vat, amount: Math.round(amountNum() * 100) / 100, date: ymd(new Date()) });
-        st.pages = []; st.imported = null; st.name = ''; st.number = ''; st.pay = ''; st.sup = ''; st.cat = ''; st.vat = 0.21; st.amount = '';
+        await onSave({ type: 'invoice', name: st.name.trim(), number: st.number.trim(), filename: invoiceFileName(st.name, st.number), pdf, project: st.project, pay: st.pay, cat: st.cat, vat: st.vat, amount: Math.round(amountNum() * 100) / 100, date: ymd(new Date()) });
+        st.pages = []; st.imported = null; st.name = ''; st.number = ''; st.pay = ''; st.sup = ''; st.cat = ''; st.vat = 0.21; st.amount = ''; st.project = '';
         render();
       } catch (err) {
         toast('Erreur : ' + err.message);

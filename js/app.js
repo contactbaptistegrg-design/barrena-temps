@@ -515,6 +515,7 @@ function viewInvoices(v) {
   v.appendChild(box);
   mountInvoices(box, {
     toast,
+    projects: () => S.ref.projects.filter((p) => !/termin|clos|annul/i.test(p.status)).map((p) => p.name),
     onSave: async (op) => {
       await DB.qAdd(op);
       await updateQueueCount();

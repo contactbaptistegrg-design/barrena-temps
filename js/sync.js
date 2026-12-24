@@ -38,7 +38,7 @@ export async function runOp(op) {
       photoB64: op.photo ? await B.blobToBase64(op.photo) : '', photoName: op.photoName,
     });
   } else if (op.type === 'invoice') {
-    r = await B.call('invoice', { ...base, name: op.name, number: op.number, pay: op.pay || '', cat: op.cat || '', vat: op.vat, amount: op.amount, date: op.date, filename: op.filename, pdfB64: await B.blobToBase64(op.pdf) });
+    r = await B.call('invoice', { ...base, name: op.name, number: op.number, project: op.project || '', pay: op.pay || '', cat: op.cat || '', vat: op.vat, amount: op.amount, date: op.date, filename: op.filename, pdfB64: await B.blobToBase64(op.pdf) });
   } else if (op.type === 'prospect') {
     r = await B.call('prospect', { ...base, row: op.row });
   } else if (op.type === 'visitpdf') {
